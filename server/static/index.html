@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Yousj CAPTCHA · 自研人机验证演示</title>
-<link rel="stylesheet" href="/widget.css">
+<link rel="stylesheet" href="widget.css">
 <style>
   body { margin: 0; font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; background: #0f1115; color: #e8e8e8; }
   .wrap { max-width: 860px; margin: 0 auto; padding: 40px 20px 60px; }
@@ -76,12 +76,12 @@
     闽ICP备2024081644号-2 · yousj@yousj.cc
   </footer>
 </div>
-<script src="/widget.js"></script>
+<script src="widget.js"></script>
 <script>
   var token = null;
   YousjCaptcha.init({
     el: document.getElementById('captcha'),
-    api: '',
+    api: window.location.origin + window.location.pathname.replace(/\/$/, ''),
     onPass: function (t) {
       token = t;
       document.getElementById('result').innerHTML =

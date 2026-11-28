@@ -23,7 +23,7 @@ Demo: https://yousj.cc/captcha/ · 中文：[README.md](README.md)
 | Measure | Detail |
 |---|---|
 | Single-use challenge tokens | 180s TTL, burned after use |
-| Bound to IP + browser | Changing IP or User-Agent invalidates the challenge |
+| Bound to browser | Changing browser invalidates the challenge; the IP is used only for rate limiting and abuse control, not hard-bound (mobile/CGNAT users change IPs mid-flow — hard-binding rejects real humans) |
 | Per-IP rate limiting | Max 20 challenge creations per IP per minute, then 429 |
 | Failure counting + escalating bans | 5 failures in 10 min → 10 min ban; 10 → 30 min; 15 → 2 h |
 | Escalating difficulty | More failures = harder arithmetic, smaller drop tolerance, more distractor letters, shorter TTL |

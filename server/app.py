@@ -11,7 +11,8 @@
 
 防护（全部本地规则，不依赖任何外部 IP 情报）：
   * 一次性挑战 token，短 TTL，用完即焚
-  * 每个挑战绑定 IP + User-Agent；换 IP/换 UA 即失效
+  * 每个挑战绑定浏览器（User-Agent）；IP 只用于限流与风控，不硬绑——
+    移动网络、CGNAT、轮换出口的用户做题中途也会换 IP，硬绑会误杀真人
   * IP 限流 + 失败计数 + 阶梯封禁（10 分钟 -> 30 分钟 -> 2 小时）
   * 失败越多难度越高（算术变难、拖拽容差变小、干扰字母变多、TTL 变短）
   * 蜜罐字段、nonce 防重放、行为指纹（指针事件密度、按键间隔方差）
@@ -564,7 +565,7 @@ class Handler(BaseHTTPRequestHandler):
                     self._send_json(400, {"error": "bad_challenge",
                                           "detail": "验证已过期，请重新验证"})
                     return
-                if cip != ip or cua != self._ua_hash():
+                if cua != self._ua_hash():
                     with _lock:
                         _db.execute("UPDATE challenges SET used=1 WHERE id=?",
                                     (cid,))
@@ -572,6 +573,8 @@ class Handler(BaseHTTPRequestHandler):
                     self._send_json(400, {"error": "bad_challenge",
                                           "detail": "验证环境变了，请重新验证"})
                     return
+                # IP 只用于限流与风控，不硬绑：移动网络/CGNAT/轮换出口
+                # 的用户做题中途也会换 IP，硬绑会误杀真人。
                 payload = json.loads(payload_s)
                 # 蜜罐：机器人常会填满所有输入框
                 hp_name = payload.get("honeypot", "")
@@ -661,7 +664,7 @@ class Handler(BaseHTTPRequestHandler):
                     self._send_json(400, {"error": "bad_challenge",
                                           "detail": "验证已过期，请重新验证"})
                     return
-                if cip != ip or cua != self._ua_hash():
+                if cua != self._ua_hash():
                     with _lock:
                         _db.execute("UPDATE challenges SET used=1 WHERE id=?",
                                     (cid,))
@@ -669,6 +672,7 @@ class Handler(BaseHTTPRequestHandler):
                     self._send_json(400, {"error": "bad_challenge",
                                           "detail": "验证环境变了，请重新验证"})
                     return
+                # IP 只用于限流与风控，不硬绑（见第一关同款注释）。
                 payload = json.loads(payload_s)
                 try:
                     x = float(body.get("x"))
