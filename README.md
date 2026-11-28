@@ -93,8 +93,9 @@ nohup /opt/yousj-captcha/run.sh >/dev/null 2>&1 &
 | 接口 | 说明 |
 |---|---|
 | `GET /health` | 健康检查 |
+| `GET /api/img?c=&s=` | 第二关字母图片（按需渲染；`s=tile` 是待拖的字母，`s=0..n` 是槽位） |
 | `POST /api/challenge` | 创建第一关挑战 → `{challenge_id, question, honeypot_name, expires_in}` |
-| `POST /api/verify-stage1` | `{challenge_id, answer, trajectory, key_intervals}` → 通过返回第二关 `{challenge_id, letter_img, slots, board, start}` |
+| `POST /api/verify-stage1` | `{challenge_id, answer, trajectory, key_intervals}` → 通过返回第二关 `{challenge_id, letter_img, slots, board, start}`（图片是 `api/img?...` 相对地址，小部件会按 api 基地址拼成完整 URL） |
 | `POST /api/verify-stage2` | `{challenge_id, x, y, trajectory}` → 通过返回 `{pass_token, expires_in}` |
 | `POST /api/verify` | `{pass_token}` 校验通行证；或 `{bypass_key}` / `X-Yousj-Bypass` 旁路 |
 | `GET /api/verify?token=` | 校验通行证 |

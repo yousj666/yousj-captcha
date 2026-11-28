@@ -28,6 +28,7 @@
   GET  /                     演示页
   GET  /widget.js /widget.css  可嵌入小部件
   GET  /health               健康检查
+  GET  /api/img?c=&s=         第二关字母图片（按需渲染，不嵌进 JSON）
   POST /api/challenge        创建第一关挑战 {question, challenge_id, ...}
   POST /api/verify-stage1    {challenge_id, answer, trajectory, key_intervals, honeypot}
                              成功返回第二关 {challenge_id, letter_img, slots, ...}
@@ -52,7 +53,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
 
-from letters import render_letter_data_uri
+from letters import render_letter_png
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 STATIC_DIR = os.path.join(BASE_DIR, "static")
@@ -344,9 +345,12 @@ def _gen_arithmetic(difficulty):
 
 
 def _gen_drag(difficulty):
-    """第二关：随机字母 + 目标位置 + 干扰字母。返回 (payload, public)。
+    """第二关：随机字母 + 目标位置 + 干扰字母。
 
-    payload 只存服务器；public 只含图片与槽位坐标，不含哪个是目标。
+    只返回 payload（存服务器）与槽位描述；字母图片不直接嵌进响应，
+    而是由 GET /api/img 按需渲染返回——响应体保持很小（约 1KB），
+    避免大 JSON 在弱网下被截断。payload 里存每个槽位的字母与随机
+    种子，图片每次渲染的噪点都不同。
     坐标系：棋盘 1000 x 750（归一化），前端按比例换算成像素。
     """
     rnd = random.Random()
@@ -368,24 +372,18 @@ def _gen_drag(difficulty):
     target = _rand_pos(used, 560, 920, 140, 610)
     used.append(target)
     slots = [{"x": target[0], "y": target[1], "is_target": True,
-              "img": render_letter_data_uri(letter, seed=rnd.randrange(1 << 30),
-                                            blur_passes=2)}]
+              "letter": letter, "seed": rnd.randrange(1 << 30)}]
     for d in distractors:
         pos = _rand_pos(used, 480, 920, 120, 630)
         used.append(pos)
         slots.append({"x": pos[0], "y": pos[1], "is_target": False,
-                      "img": render_letter_data_uri(d, seed=rnd.randrange(1 << 30),
-                                                    blur_passes=2)})
+                      "letter": d, "seed": rnd.randrange(1 << 30)})
     rnd.shuffle(slots)
-    tile_img = render_letter_data_uri(letter, seed=rnd.randrange(1 << 30),
-                                      blur_passes=2, scale_jitter=2)
+    tile_seed = rnd.randrange(1 << 30)
     tolerance = [70, 55, 45][difficulty]
     payload = {"letter": letter, "target": target, "tolerance": tolerance,
-               "slots": [(s["x"], s["y"]) for s in slots]}
-    public_slots = [{"x": s["x"], "y": s["y"], "img": s["img"]} for s in slots]
-    public = {"letter_img": tile_img, "slots": public_slots,
-              "board": {"w": 1000, "h": 750}, "start": {"x": 120, "y": 375}}
-    return payload, public
+               "slots": slots, "tile_seed": tile_seed}
+    return payload
 
 
 def _new_pass(ip, via):
@@ -487,6 +485,39 @@ class Handler(BaseHTTPRequestHandler):
                                       "version": VERSION, "time": int(time.time()),
                                       "active_challenges": n,
                                       "bypass_enabled": bool(BYPASS_KEY)})
+            elif path == "/api/img":
+                # 第二关字母图片：按挑战 + 槽位按需渲染（响应体小，不易被截断）
+                cid = (qs.get("c") or [""])[0]
+                slot = (qs.get("s") or [""])[0]
+                with _lock:
+                    row = _db.execute(
+                        "SELECT stage, ua, expires_at, used, payload "
+                        "FROM challenges WHERE id=?", (cid,)).fetchone()
+                if not row or row[0] != 2 or row[3] or time.time() > row[2]:
+                    self._send_json(404, {"error": "not_found"})
+                    return
+                if row[1] != self._ua_hash():
+                    self._send_json(403, {"error": "forbidden"})
+                    return
+                payload = json.loads(row[4])
+                try:
+                    if slot == "tile":
+                        raw = render_letter_png(
+                            payload["letter"], seed=payload["tile_seed"],
+                            blur_passes=2, scale_jitter=2)
+                    else:
+                        s = payload["slots"][int(slot)]
+                        raw = render_letter_png(
+                            s["letter"], seed=s["seed"], blur_passes=2)
+                except (ValueError, IndexError, KeyError):
+                    self._send_json(404, {"error": "not_found"})
+                    return
+                self.send_response(200)
+                self.send_header("Content-Type", "image/png")
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("Content-Length", str(len(raw)))
+                self.end_headers()
+                self.wfile.write(raw)
             elif path == "/api/verify":
                 token = (qs.get("token") or [""])[0]
                 if not token:
@@ -630,8 +661,8 @@ class Handler(BaseHTTPRequestHandler):
                                           "error": "no_human_signal",
                                           "detail": "没检测到真人操作痕迹，请用鼠标/手指正常操作"})
                     return
-                # 第一关通过：发第二关
-                drag_payload, drag_public = _gen_drag(diff)
+                # 第一关通过：发第二关（图片走 /api/img 按需取，不嵌进 JSON）
+                drag_payload = _gen_drag(diff)
                 cid2 = secrets.token_urlsafe(24)
                 ttl = [CHALLENGE_TTL, CHALLENGE_TTL, 120][diff]
                 with _lock:
@@ -643,10 +674,17 @@ class Handler(BaseHTTPRequestHandler):
                         (cid2, 2, ip, self._ua_hash(), now, now + ttl,
                          json.dumps(drag_payload), diff))
                     _db.commit()
-                resp = {"ok": True, "stage": 2, "challenge_id": cid2,
-                        "expires_in": ttl}
-                resp.update(drag_public)
-                self._send_json(200, resp)
+                public_slots = [
+                    {"x": s["x"], "y": s["y"],
+                     "img": f"api/img?c={cid2}&s={i}"}
+                    for i, s in enumerate(drag_payload["slots"])]
+                self._send_json(200, {
+                    "ok": True, "stage": 2, "challenge_id": cid2,
+                    "expires_in": ttl,
+                    "letter_img": f"api/img?c={cid2}&s=tile",
+                    "slots": public_slots,
+                    "board": {"w": 1000, "h": 750},
+                    "start": {"x": 120, "y": 375}})
             elif path == "/api/verify-stage2":
                 body = self._read_json()
                 cid = str(body.get("challenge_id") or "")

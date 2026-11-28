@@ -93,8 +93,9 @@ nohup /opt/yousj-captcha/run.sh >/dev/null 2>&1 &
 | Endpoint | Description |
 |---|---|
 | `GET /health` | Health check |
+| `GET /api/img?c=&s=` | Stage-2 letter image, rendered on demand (`s=tile` is the draggable letter, `s=0..n` are slots) |
 | `POST /api/challenge` | Create stage-1 challenge → `{challenge_id, question, honeypot_name, expires_in}` |
-| `POST /api/verify-stage1` | `{challenge_id, answer, trajectory, key_intervals}` → on success returns stage 2 `{challenge_id, letter_img, slots, board, start}` |
+| `POST /api/verify-stage1` | `{challenge_id, answer, trajectory, key_intervals}` → on success returns stage 2 `{challenge_id, letter_img, slots, board, start}` (images are relative `api/img?...` URLs; the widget resolves them against the api base) |
 | `POST /api/verify-stage2` | `{challenge_id, x, y, trajectory}` → on success `{pass_token, expires_in}` |
 | `POST /api/verify` | `{pass_token}` to validate; or `{bypass_key}` / `X-Yousj-Bypass` for the bypass |
 | `GET /api/verify?token=` | Validate a pass token |

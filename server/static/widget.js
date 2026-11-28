@@ -135,6 +135,15 @@
     }
 
     /* ---------- 第二关：拖模糊字母 ---------- */
+    function imgUrl(u) {
+      // 服务器给的是相对路径 api/img?...，按 api 基地址拼成完整 URL；
+      // data: 与绝对地址原样用
+      if (!u) return u;
+      if (u.indexOf('data:') === 0 || u.indexOf('http://') === 0 ||
+          u.indexOf('https://') === 0) return u;
+      return api + '/' + u.replace(/^\//, '');
+    }
+
     function renderStage2(data) {
       state.challengeId = data.challenge_id;
       state.stage = 2;
@@ -144,14 +153,14 @@
       state.t0 = Date.now();
       var slots = data.slots.map(function (s) {
         return '<div class="yc-slot" style="left:' + (s.x / 10) + '%;top:' + (s.y / 7.5) + '%">' +
-          '<img src="' + s.img + '" alt="" draggable="false"></div>';
+          '<img src="' + imgUrl(s.img) + '" alt="" draggable="false"></div>';
       }).join('');
       root.innerHTML =
         '<h3>人机验证 · 第二关</h3>' +
         '<div class="yc-sub">把下面这个模糊字母，拖到和它一样的模糊字母上面，再点确定</div>' +
         '<div class="yc-board" id="yc-board">' + slots +
         '<div class="yc-tile" id="yc-tile" style="left:' + (data.start.x / 10) + '%;top:' + (data.start.y / 7.5) + '%">' +
-        '<img src="' + data.letter_img + '" alt="" draggable="false"></div>' +
+        '<img src="' + imgUrl(data.letter_img) + '" alt="" draggable="false"></div>' +
         '</div>' +
         '<button id="yc-confirm">确定</button>' +
         '<button class="yc-ghost" id="yc-retry">换一题</button>' +
