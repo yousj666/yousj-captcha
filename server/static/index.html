@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Yousj CAPTCHA · 自研人机验证演示</title>
+<link rel="stylesheet" href="/widget.css">
+<style>
+  body { margin: 0; font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; background: #0f1115; color: #e8e8e8; }
+  .wrap { max-width: 860px; margin: 0 auto; padding: 40px 20px 60px; }
+  h1 { font-size: 26px; margin: 0 0 8px; }
+  h1 span { color: #5ea0ff; }
+  p.lead { color: #9aa0a6; line-height: 1.7; margin: 0 0 28px; }
+  .grid { display: grid; grid-template-columns: 340px 1fr; gap: 28px; align-items: start; }
+  @media (max-width: 720px) { .grid { grid-template-columns: 1fr; } }
+  .card { background: #171a21; border: 1px solid #262a33; border-radius: 14px; padding: 20px; }
+  .card h2 { font-size: 16px; margin: 0 0 10px; }
+  .card p, .card li { font-size: 14px; color: #b9bec7; line-height: 1.8; }
+  .card ul { margin: 0; padding-left: 18px; }
+  code { background: #262a33; padding: 2px 6px; border-radius: 5px; font-size: 13px; color: #ffd479; }
+  pre { background: #10131a; border: 1px solid #262a33; border-radius: 8px; padding: 14px; overflow: auto; font-size: 12.5px; line-height: 1.6; color: #c9d1d9; }
+  .token { word-break: break-all; font-size: 13px; color: #7ee787; }
+  .muted { color: #777; font-size: 12px; }
+  footer { margin-top: 40px; color: #666; font-size: 12px; line-height: 1.8; }
+  footer a { color: #5ea0ff; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Yousj <span>CAPTCHA</span></h1>
+  <p class="lead">完全自托管、完全离线的人机验证：服务器出题、服务器判分，答案与目标坐标永不发给前端。两道关卡：小学算术题（带真人抖动检测）＋拖动模糊字母。源码开源在 GitHub，MIT 协议。</p>
+
+  <div class="grid">
+    <div>
+      <div id="captcha"></div>
+      <div class="card" style="margin-top:16px">
+        <h2>验证结果</h2>
+        <p id="result" class="muted">通过后这里会显示通行证（pass_token），并可一键校验。</p>
+        <p><button id="verify-btn" style="padding:8px 14px;border-radius:8px;border:0;background:#238636;color:#fff;cursor:pointer" disabled>校验通行证</button></p>
+        <p id="verify-out" class="muted"></p>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>它怎么防机器人</h2>
+      <ul>
+        <li>第一关算术题：答案只在服务器，页面源码里没有</li>
+        <li>秒答强制抖动检测：真人鼠标/手指有微抖、弯路、变速、停顿；脚本是直线匀速或瞬移</li>
+        <li>第二关拖模糊字母：字母与目标位置每次随机，字母是服务器渲染的带噪模糊图片，DOM 里没有字母文本</li>
+        <li>一次性挑战 token，180 秒过期，用完即焚；挑战绑定 IP + 浏览器</li>
+        <li>IP 限流 + 失败计数 + 阶梯封禁（10 分钟 → 30 分钟 → 2 小时）；失败越多题目越难</li>
+        <li>蜜罐字段、nonce 防重放、指针密度与按键间隔指纹</li>
+        <li>机器人密钥旁路：只有 Yousj 自己的机器人能凭密钥直接通过</li>
+      </ul>
+      <h2 style="margin-top:18px">嵌入到你的网站</h2>
+      <pre>&lt;link rel="stylesheet" href="https://yousj.cc/captcha/widget.css"&gt;
+&lt;div id="my-captcha"&gt;&lt;/div&gt;
+&lt;script src="https://yousj.cc/captcha/widget.js"&gt;&lt;/script&gt;
+&lt;script&gt;
+  YousjCaptcha.init({
+    el: document.getElementById('my-captcha'),
+    api: 'https://yousj.cc/captcha',
+    onPass: function (passToken) {
+      // 把 passToken 发给你的后端，
+      // 后端调 POST /api/verify {"pass_token": ...} 校验
+    }
+  });
+&lt;/script&gt;</pre>
+      <p class="muted">诚实说明：它能挡住普通脚本和批量机器人，挡不住真人代答和高级行为模拟。不要把它当成唯一的防线。</p>
+    </div>
+  </div>
+
+  <footer>
+    Yousj CAPTCHA v1.0.0 · 完全离线 · 无外部请求 · 无 CDN ·
+    <a href="https://github.com/yousj666/yousj-captcha">GitHub 开源（MIT）</a> ·
+    闽ICP备2024081644号-2 · yousj@yousj.cc
+  </footer>
+</div>
+<script src="/widget.js"></script>
+<script>
+  var token = null;
+  YousjCaptcha.init({
+    el: document.getElementById('captcha'),
+    api: '',
+    onPass: function (t) {
+      token = t;
+      document.getElementById('result').innerHTML =
+        '通过！pass_token：<br><span class="token">' + t + '</span>';
+      document.getElementById('verify-btn').disabled = false;
+    }
+  });
+  document.getElementById('verify-btn').addEventListener('click', function () {
+    if (!token) return;
+    fetch('/api/verify', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ pass_token: token })
+    }).then(function (r) { return r.json(); }).then(function (res) {
+      document.getElementById('verify-out').textContent =
+        '校验结果：' + JSON.stringify(res);
+    });
+  });
+</script>
+</body>
+</html>

@@ -1,0 +1,7 @@
+# 运行时文件，绝不进仓库
+state.db
+state.db-journal
+app.log
+bypass.key
+__pycache__/
+*.pyc
